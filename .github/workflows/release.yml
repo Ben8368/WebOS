@@ -1,0 +1,32 @@
+name: Publish Core Wasm
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build and sign runtime manifest
+        run: node scripts/build-runtime.mjs
+        env:
+          CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64: ${{ secrets.CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64 }}
+      - name: Upload runtime assets
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" dist/core.wasm dist/runtime-manifest.json dist/runtime-manifest.sig --clobber --repo "$GITHUB_REPOSITORY"

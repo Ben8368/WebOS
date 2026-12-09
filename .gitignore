@@ -1,8 +1,5 @@
-/node_modules/
-/.wrangler/
-.dev.vars
-.dev.vars.*
-.env
-.env.*
-*.pem
-*.key
+/target/
+/dist/
+/core-runtime-private.pem
+/core-runtime-public.pem
+/core-runtime-public.der
