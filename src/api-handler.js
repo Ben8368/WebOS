@@ -6,6 +6,21 @@ const jsonResponse = (status, body, cors = {}) => new Response(JSON.stringify(bo
   headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors },
 });
 
+function algorithmReady() {
+  const token = `LC${"0".repeat(20)}`;
+  const prompt = makePrompt("AutoOAI 核心检查", token);
+  const images = Array.from({ length: 5 }, (_, index) => ({
+    index: index + 1,
+    result: "无法确定",
+    confidence: "低",
+    reason: "核心算法检查",
+  }));
+  const reply = `${JSON.stringify({ task: token, images })}\nEND_${token}`;
+  const parsed = parseReply(reply, token);
+  return typeof prompt === "string" && prompt.includes(token)
+    && Array.isArray(parsed) && parsed.length === 5;
+}
+
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin");
   const allowed = (env.ALLOWED_EXTENSION_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
@@ -36,7 +51,9 @@ export async function handleCoreRequest(request, env) {
   const releaseError = await authorizeRelease(body?.buildMeta, url.origin, env);
   if (releaseError) return jsonResponse(releaseError.status, { message: releaseError.message }, cors);
 
-  if (url.pathname === "/v1/status") return jsonResponse(200, { ready: true }, cors);
+  if (url.pathname === "/v1/status") {
+    return jsonResponse(200, { ready: true, engineReady: algorithmReady() }, cors);
+  }
   if (url.pathname === "/v1/prompt") {
     if (typeof body.place !== "string" || !body.place.trim() || body.place.length > 300
       || typeof body.token !== "string" || !/^LC[a-z0-9]{20}$/i.test(body.token)) {
