@@ -53,7 +53,7 @@ test("visibility gates every endpoint and a public repository restores valid rel
     return Response.json(githubRepo, { status: githubStatus });
   });
   const meta = signedMeta();
-  assert.deepEqual(await (await post("status", meta)).json(), { ready: true });
+  assert.deepEqual(await (await post("status", meta)).json(), { ready: true, engineReady: true });
   assert.match((await (await post("prompt", meta)).json()).prompt, /东京塔/);
   assert.deepEqual(await (await post("parse", meta)).json(), { results: null });
 
