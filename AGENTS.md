@@ -34,7 +34,7 @@
 - `latestCoreVersion` 只在 Core Release 工作流成功上传并复核资产后更新。
 - 发布资产名固定为 `core.wasm`、`runtime-manifest.json`、`runtime-manifest.sig`。Release tag 必须是 `v<Cargo.toml version>`，只有稳定版（非 draft、非 prerelease）会触发签名。
 - `build-runtime.mjs` 中清单的 `minimumExtensionVersion` 为硬编码值，提高它会让旧扩展无法加载新 Core，需同步评估。
-- 签名私钥 `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 只给 `release.yml`，PR 工作流不得读取；不要打印、提交或放入产物。密钥轮换需要先发布内置新公钥的扩展。
+- 签名私钥 `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只有 `release.yml` 的发布任务可以读取。禁止打印、提交私钥或写入产物。密钥轮换需要先发布内置新公钥的扩展。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 
 ## 检查命令
@@ -44,6 +44,7 @@
 ```powershell
 cargo fmt --all -- --check
 cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
 cargo build --locked --release --target wasm32-unknown-unknown
 node --test tests/publish-runtime.test.mjs
 ```
