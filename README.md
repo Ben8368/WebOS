@@ -1,38 +1,50 @@
 # oai-ads-workflow-core
 
-核心服务负责生成地点核验提示词、解析豆包回复，以及校验扩展版本的运行权限。扩展仓库 `oai-ads-workflow-mv3` 独立构建并分发，只接收算法结果。
+Rust library compiled to WebAssembly. The MV3 extension downloads the signed Wasm runtime from this repository's GitHub Releases and executes it locally in the extension page. There is no Worker or application server.
 
-## 公开运行配置
+## Layout
 
-MV3 在每次核心 API 调用前从本仓库的 `main` 分支读取 [`runtime-config.json`](runtime-config.json)。`enabled` 控制核验任务是否开放。设为 `false` 时可添加可选的 `maintenanceMessage` 告知用户原因。`schemaVersion` 和 `apiVersion` 分别标识配置格式和核心接口版本，目前均为 `1`。
+- `src/lib.rs`: prompt generation, strict reply parsing and the small JSON-based Wasm ABI.
+- `runtime-config.json`: public kill switch, minimum supported extension/Core versions, registered extension release windows and build revocations. The extension reads this before each core operation; if GitHub is unavailable, it stops new work.
+- `scripts/build-runtime.mjs`: builds `core.wasm` and signs its SHA-256 manifest during a release.
+- `.github/workflows/`: native tests, Wasm build and release asset publishing.
 
-核心服务继续实时检查仓库可见性和签名租期。仓库转为 Private 后，已安装的签名扩展在下一次核心请求时停止核验。
+## Core release
 
-## 运行条件
+1. Install Rust stable and the `wasm32-unknown-unknown` target.
+2. One time only, generate an RSA 3072-bit key pair for Core runtime signing. Keep the private PEM outside both repositories. Configure its Base64-encoded PEM as the Core repository Actions Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64`.
+3. Convert the matching public key to SPKI DER, Base64-encode it, and add it to the MV3 repository Actions Variable `CORE_RUNTIME_PUBLIC_KEY_B64`. The MV3 build embeds this public key in its JavaScript bundle. Never add the private key to MV3 or either repository.
+4. For each release, update `version` in `Cargo.toml` and the matching package version in `Cargo.lock` to the intended release version, then commit those changes. Create a stable GitHub Release tagged `vMAJOR.MINOR.PATCH` matching that version.
+5. The release workflow builds the Wasm, signs the exact bytes of `runtime-manifest.json`, and attaches any missing assets among `core.wasm`, `runtime-manifest.json`, and `runtime-manifest.sig`. Existing assets are kept on retries; publish a new versioned release rather than replacing assets in an existing release.
+6. The extension verifies the raw manifest signature and Wasm SHA-256 before execution. Reuse the configured signing key for normal releases. Key rotation requires a coordinated rollout because each extension build embeds its public key: publish an extension update containing the new key before signing Core manifests with it, and plan for existing installs with only the old key (they cannot verify manifests signed by the new key unless a compatible multi-key verification path is added).
 
-- `CORE_ENABLED` 为 `true`，且 GitHub API 确认配置的核心仓库为 Public。切成 Private 后，下一次核心请求会被拒绝。重新公开后，仍在有效期内的版本可恢复。
-- 扩展使用签名的正式发布凭证。版本的首次 GitHub Release `published_at` 登记在 `RELEASE_WINDOWS`，租期为登记时间起连续 30 天，按服务端时间判断。
-- `POST /v1/status` 检查授权，`POST /v1/prompt` 返回提示词，`POST /v1/parse` 返回解析结果。三个接口均实时检查仓库公开状态、租期和签名。
+Example key generation and encoding (run locally; do not commit the PEM files):
 
-GitHub 返回不可访问、限流或网络失败时，核心接口会拒绝请求。仓库公开期间，任何人都可读取源码，转私有无法收回已下载的副本或已公开的 Fork。
-
-## 部署到 Cloudflare Workers
-
-1. `wrangler.jsonc` 的 `CORE_GITHUB_REPOSITORY` 已指向 `Ben8368/oai-ads-workflow-core`。`ALLOWED_EXTENSION_ORIGINS` 填扩展打包日志给出的 `chrome-extension://<扩展ID>`。多个来源用逗号分隔。
-2. 用与 mv3 发布签名私钥配对的 PEM 公钥配置 `BUILD_SIGNING_PUBLIC_KEY_B64`。值是整份 PEM 文件做 Base64 编码后的字符串。可通过 `npx wrangler secret put BUILD_SIGNING_PUBLIC_KEY_B64` 注入。
-3. 在 mv3 发布后，从 Actions 摘要复制 `releasedAt`，将版本号和时间**新增**到 `RELEASE_WINDOWS`。保留既有版本的首次登记时间，包括已到期版本。当前流程每次发版都需要登记并部署 core。
-4. 将 `CORE_ENABLED` 设为 `true` 并运行 `npx wrangler deploy`。首次启用后，用签名扩展完成一个地点的核验。紧急全局停用可改为 `false` 后重新部署。`REVOKED_BUILD_IDS` 可单独撤销指定 Release，值为逗号分隔的 `github-release-<发布ID>`。
-
-`RELEASE_WINDOWS` 示例
-
-```json
-{
-  "0.1.0": "2026-12-09T10:00:00.000Z"
-}
+```powershell
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out core-runtime-private.pem
+openssl pkey -in core-runtime-private.pem -pubout -out core-runtime-public.pem
+openssl pkey -pubin -in core-runtime-public.pem -outform DER -out core-runtime-public.der
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('core-runtime-private.pem'))
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('core-runtime-public.der'))
 ```
 
-GitHub 未认证 REST API 按来源 IP 限流。正式批量使用可将仅具待检查仓库 **Metadata: read** 权限的令牌存为 Worker secret `GITHUB_METADATA_TOKEN`。服务端即使能读到 Private 仓库的元数据也会拒绝。令牌与发布签名私钥都不进入客户端。[GitHub 仓库接口](https://docs.github.com/en/rest/repos/repos#get-a-repository) · [GitHub API 限流](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+Paste the first Base64 value into the Core Actions Secret and the second into the MV3 Actions Variable. Keep the local private PEM in a secure backup and delete it from ordinary working folders after configuring the secret.
 
-## 本地检查
+After each Core release, update `runtime-config.json.latestCoreVersion` to the published version. After each MV3 stable release, add its first `releasedAt` timestamp to `runtime-config.json` under `releaseWindows[version]` and deploy the JSON change to `main`. Preserve the original timestamp for that version. Add a `github-release-<id>` value to `revokedBuildIds` to revoke a particular extension build; set `enabled` to `false` for a global stop.
 
-使用 Node.js 22 运行 `npm test`。测试以临时 RSA 密钥和模拟 GitHub 响应验证授权，无需实际仓库或发布密钥。
+## Runtime and authorization limits
+
+The extension checks `runtime-config.json` and the signed manifest on each task. Setting `enabled` to `false`, making the repository private, or publishing an incompatible config stops new tasks. Previously downloaded Wasm may remain in extension storage, and client-side authorization cannot resist a user modifying the extension; do not treat it as DRM. Release signing protects against accidental or unauthenticated asset replacement, not a hostile client owner.
+
+Protect the Core default branch and release tags, and restrict repository write access. Only the trusted Core release workflow should receive `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64`; pull request workflows must not receive it. Protecting the key also requires protecting the workflow code that reads it.
+
+The Wasm ABI accepts one JSON request per call: `version`, `prompt`, or `parse`. It has no Chrome APIs, cookies, DOM access, or network imports.
+
+## Local build
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo fmt --all
+cargo test --locked
+cargo build --locked --release --target wasm32-unknown-unknown
+```
