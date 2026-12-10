@@ -1,0 +1,29 @@
+language: zh-CN
+
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+  path_instructions:
+    - path: "src/lib.rs"
+      instructions: >
+        Focus on parser correctness, malformed and untrusted model output,
+        JSON ABI compatibility with the MV3 consumer, and edge cases that can
+        cause valid responses to be rejected or invalid responses to be accepted.
+    - path: "scripts/**"
+      instructions: >
+        Focus on build reproducibility, manifest contents, hashes, signatures,
+        and preventing signing secrets from being logged or exposed.
+    - path: "runtime-config.json"
+      instructions: >
+        Preserve the runtime schema, version and release-window invariants.
+        Fail closed when configuration is missing, malformed, inaccessible,
+        or incompatible.
+    - path: ".github/workflows/**"
+      instructions: >
+        Focus on least-privilege permissions, pinned actions, release-event
+        trust boundaries, signing secrets, and artifact integrity.
