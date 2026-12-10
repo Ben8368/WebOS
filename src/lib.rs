@@ -68,9 +68,10 @@ fn parse_reply(text: &str, token: &str) -> Option<Vec<ImageResult>> {
                             if value.get("task").and_then(Value::as_str) == Some(token) {
                                 if let Some(rows) = value.get("images").and_then(Value::as_array) {
                                     if rows.len() == 5 {
-                                        let Ok(mut decoded) = serde_json::from_value::<Vec<ImageResult>>(
-                                            Value::Array(rows.clone()),
-                                        )
+                                        let Ok(mut decoded) =
+                                            serde_json::from_value::<Vec<ImageResult>>(
+                                                Value::Array(rows.clone()),
+                                            )
                                         else {
                                             start = None;
                                             continue;
