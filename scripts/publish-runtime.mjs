@@ -3,6 +3,7 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const assetNames = ["core.wasm", "runtime-manifest.json", "runtime-manifest.sig"];
 const [wasmName, manifestName, signatureName] = assetNames;
@@ -47,7 +48,7 @@ export async function publishRuntime(tag, dist, publicKey, gh) {
   }
 }
 
-if (import.meta.main) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const tag = process.env.RELEASE_TAG;
   const repo = process.env.GITHUB_REPOSITORY;
   const publicKeyB64 = process.env.CORE_RUNTIME_PUBLIC_KEY_B64;

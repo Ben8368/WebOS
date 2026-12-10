@@ -21,6 +21,12 @@ struct ImageResult {
     reason: String,
 }
 
+#[derive(Deserialize)]
+struct Reply {
+    task: String,
+    images: Vec<ImageResult>,
+}
+
 fn valid_token(token: &str) -> bool {
     token.len() == 22
         && token.starts_with("LC")
@@ -35,12 +41,16 @@ fn prompt(place: &str, token: &str) -> Option<String> {
 }
 
 fn parse_reply(text: &str, token: &str) -> Option<Vec<ImageResult>> {
-    if !valid_token(token) || text.len() > 250_000 || !text.contains(&format!("END_{token}")) {
+    if !valid_token(token) || text.len() > 250_000 {
         return None;
     }
-    // Scan once for balanced JSON objects so malformed input cannot trigger quadratic rescans.
+    let marker = text.rfind(&format!("END_{token}"))?;
+    // Retain maximal balanced spans, including those inside an unfinished prefix.
+    // Completed parents replace their children, so deserialized spans never overlap.
     let bytes = text.as_bytes();
-    let (mut start, mut depth, mut quoted, mut escaped) = (None, 0usize, false, false);
+    let mut stack = Vec::new();
+    let mut spans = Vec::new();
+    let (mut quoted, mut escaped) = (false, false);
     for (i, byte) in bytes.iter().copied().enumerate() {
         if quoted {
             if escaped {
@@ -53,56 +63,48 @@ fn parse_reply(text: &str, token: &str) -> Option<Vec<ImageResult>> {
             continue;
         }
         match byte {
-            b'"' if depth > 0 => quoted = true,
+            b'"' if !stack.is_empty() => quoted = true,
             b'{' => {
-                if depth == 0 {
-                    start = Some(i);
-                }
-                depth += 1;
+                stack.push((i, spans.len()));
             }
-            b'}' if depth > 0 => {
-                depth -= 1;
-                if depth == 0 {
-                    if let Some(s) = start {
-                        if let Ok(value) = serde_json::from_slice::<Value>(&bytes[s..=i]) {
-                            if value.get("task").and_then(Value::as_str) == Some(token) {
-                                if let Some(rows) = value.get("images").and_then(Value::as_array) {
-                                    if rows.len() == 5 {
-                                        let Ok(mut decoded) =
-                                            serde_json::from_value::<Vec<ImageResult>>(
-                                                Value::Array(rows.clone()),
-                                            )
-                                        else {
-                                            start = None;
-                                            continue;
-                                        };
-                                        decoded.sort_by_key(|row| row.index);
-                                        let valid = decoded.iter().enumerate().all(|(i, row)| {
-                                            row.index as usize == i + 1
-                                                && ["匹配", "不匹配", "无法确定"]
-                                                    .contains(&row.result.as_str())
-                                                && ["高", "中", "低"]
-                                                    .contains(&row.confidence.as_str())
-                                                && !row.reason.trim().is_empty()
-                                        });
-                                        if valid
-                                            && text.get(i + 1..)?.contains(&format!("END_{token}"))
-                                        {
-                                            for row in &mut decoded {
-                                                row.reason =
-                                                    row.reason.chars().take(4000).collect();
-                                            }
-                                            return Some(decoded);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    start = None;
+            b'}' => {
+                if let Some((start, children)) = stack.pop() {
+                    spans.truncate(children);
+                    spans.push((start, i));
                 }
             }
             _ => {}
+        }
+    }
+    let unfinished = stack.first().map(|&(brace, _)| {
+        let rest = &text[brace + 1..];
+        let after_brace = text.len() - rest.trim_start().len();
+        (brace, (stack.len() == 1).then_some(after_brace))
+    });
+    for (start, end) in spans {
+        if end >= marker
+            || unfinished.is_some_and(|(brace, allowed)| start > brace && allowed != Some(start))
+        {
+            continue;
+        }
+        let Ok(Reply { task, mut images }) = serde_json::from_slice(&bytes[start..=end]) else {
+            continue;
+        };
+        if task != token || images.len() != 5 {
+            continue;
+        }
+        images.sort_by_key(|row| row.index);
+        let valid = images.iter().enumerate().all(|(i, row)| {
+            row.index as usize == i + 1
+                && ["匹配", "不匹配", "无法确定"].contains(&row.result.as_str())
+                && ["高", "中", "低"].contains(&row.confidence.as_str())
+                && !row.reason.trim().is_empty()
+        });
+        if valid {
+            for row in &mut images {
+                row.reason = row.reason.chars().take(4000).collect();
+            }
+            return Some(images);
         }
     }
     None
@@ -131,6 +133,8 @@ pub extern "C" fn alloc(len: usize) -> *mut u8 {
     Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
 }
 
+/// # Safety
+/// `ptr` must be a live allocation returned by this module with exactly `len` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
@@ -145,6 +149,8 @@ pub extern "C" fn output_len() -> usize {
     unsafe { OUTPUT_LEN }
 }
 
+/// # Safety
+/// A non-null `ptr` must identify at least `len` readable bytes in module memory.
 #[no_mangle]
 pub unsafe extern "C" fn process(ptr: *const u8, len: usize) -> *mut u8 {
     if ptr.is_null() || len > 300_000 {
@@ -155,3 +161,6 @@ pub unsafe extern "C" fn process(ptr: *const u8, len: usize) -> *mut u8 {
     OUTPUT_LEN = output.len();
     Box::into_raw(output) as *mut u8
 }
+
+#[cfg(test)]
+mod tests;

@@ -5,15 +5,29 @@ on:
     types: [published]
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 concurrency:
   group: core-release-${{ github.event.release.id }}
 
 jobs:
-  publish:
+  verify-tag:
     if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a release tag pointing to main history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.status')"
+          [[ "$status" = ahead || "$status" = identical ]]
+  publish:
+    needs: verify-tag
+    environment: release
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,11 +35,11 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable
+          toolchain: 1.98.1
           targets: wasm32-unknown-unknown
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "22.24.0"
           package-manager-cache: false
       - name: Restore the signed bundle on reruns
         id: bundle

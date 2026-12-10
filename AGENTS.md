@@ -34,7 +34,7 @@
 - `latestCoreVersion` 只在 Core Release 工作流成功上传并复核资产后更新。
 - 发布资产名固定为 `core.wasm`、`runtime-manifest.json`、`runtime-manifest.sig`。Release tag 必须是 `v<Cargo.toml version>`，只有稳定版（非 draft、非 prerelease）会触发签名。
 - `build-runtime.mjs` 中清单的 `minimumExtensionVersion` 为硬编码值，提高它会让旧扩展无法加载新 Core，需同步评估。
-- 签名私钥 `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 只给 `release.yml`，PR 工作流不得读取；不要打印、提交或放入产物。密钥轮换需要先发布内置新公钥的扩展。
+- 签名私钥 `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64` 存放在 `release` Environment，只有 `release.yml` 的发布任务可以读取。禁止打印、提交私钥或写入产物。密钥轮换需要先发布内置新公钥的扩展。
 - 工作流保持最小权限、Action 固定到 commit SHA、`persist-credentials: false`。
 
 ## 检查命令
@@ -44,6 +44,7 @@
 ```powershell
 cargo fmt --all -- --check
 cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
 cargo build --locked --release --target wasm32-unknown-unknown
 node --test tests/publish-runtime.test.mjs
 ```
@@ -66,5 +67,9 @@ node --import tsx --test tests/runtime-contract.test.mjs
 | Claude Code | `Co-authored-by: Claude Code <noreply@anthropic.com>` |
 
 多个工具参与同一提交时，各自署名都要保留。只写当前实际参与的工具，不要替其他工具署名。
+
+### PR 审核中的署名核验
+
+报告署名缺失前，按具体提交 SHA 读取完整提交说明，并用 `git interpret-trailers --parse` 核对末尾署名。只有确认某个 AI 工具参与该提交、且其对应署名确实缺失时，才提出审核意见，并注明 SHA。无法读取完整提交说明或确认工具参与时，跳过该项。
 
 文档统一使用中文；命令、标识符和文件名保持原样。
