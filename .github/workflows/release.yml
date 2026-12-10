@@ -29,4 +29,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" dist/core.wasm dist/runtime-manifest.json dist/runtime-manifest.sig --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          for asset in core.wasm runtime-manifest.json runtime-manifest.sig; do
+            if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+              echo "Keeping existing release asset: $asset"
+            else
+              gh release upload "$RELEASE_TAG" "dist/$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done

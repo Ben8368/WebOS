@@ -12,10 +12,11 @@ Rust library compiled to WebAssembly. The MV3 extension downloads the signed Was
 ## Core release
 
 1. Install Rust stable and the `wasm32-unknown-unknown` target.
-2. Generate one RSA 3072-bit key pair for Core runtime signing. Keep the private PEM outside both repositories. Configure its Base64-encoded PEM as the Core repository Actions Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64`.
+2. One time only, generate an RSA 3072-bit key pair for Core runtime signing. Keep the private PEM outside both repositories. Configure its Base64-encoded PEM as the Core repository Actions Secret `CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64`.
 3. Convert the matching public key to SPKI DER, Base64-encode it, and add it to the MV3 repository Actions Variable `CORE_RUNTIME_PUBLIC_KEY_B64`. The MV3 build embeds this public key in its JavaScript bundle. Never add the private key to MV3 or either repository.
-4. Create a stable GitHub Release tagged `vMAJOR.MINOR.PATCH`.
-5. The release workflow builds the Wasm, signs the exact bytes of `runtime-manifest.json`, and attaches `core.wasm`, `runtime-manifest.json`, and `runtime-manifest.sig`. The extension verifies the raw manifest signature and Wasm SHA-256 before execution.
+4. For each release, update `version` in `Cargo.toml` and the matching package version in `Cargo.lock` to the intended release version, then commit those changes. Create a stable GitHub Release tagged `vMAJOR.MINOR.PATCH` matching that version.
+5. The release workflow builds the Wasm, signs the exact bytes of `runtime-manifest.json`, and attaches any missing assets among `core.wasm`, `runtime-manifest.json`, and `runtime-manifest.sig`. Existing assets are kept on retries; publish a new versioned release rather than replacing assets in an existing release.
+6. The extension verifies the raw manifest signature and Wasm SHA-256 before execution. Reuse the configured signing key for normal releases. Key rotation requires a coordinated rollout because each extension build embeds its public key: publish an extension update containing the new key before signing Core manifests with it, and plan for existing installs with only the old key (they cannot verify manifests signed by the new key unless a compatible multi-key verification path is added).
 
 Example key generation and encoding (run locally; do not commit the PEM files):
 

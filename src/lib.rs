@@ -53,7 +53,7 @@ fn parse_reply(text: &str, token: &str) -> Option<Vec<ImageResult>> {
             continue;
         }
         match byte {
-            b'"' => quoted = true,
+            b'"' if depth > 0 => quoted = true,
             b'{' => {
                 if depth == 0 {
                     start = Some(i);
@@ -68,9 +68,13 @@ fn parse_reply(text: &str, token: &str) -> Option<Vec<ImageResult>> {
                             if value.get("task").and_then(Value::as_str) == Some(token) {
                                 if let Some(rows) = value.get("images").and_then(Value::as_array) {
                                     if rows.len() == 5 {
-                                        let mut decoded: Vec<ImageResult> =
-                                            serde_json::from_value(Value::Array(rows.clone()))
-                                                .ok()?;
+                                        let Ok(mut decoded) = serde_json::from_value::<Vec<ImageResult>>(
+                                            Value::Array(rows.clone()),
+                                        )
+                                        else {
+                                            start = None;
+                                            continue;
+                                        };
                                         decoded.sort_by_key(|row| row.index);
                                         let valid = decoded.iter().enumerate().all(|(i, row)| {
                                             row.index as usize == i + 1
