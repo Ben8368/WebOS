@@ -1,0 +1,6 @@
+---
+description: 仓库入口，规则以 AGENTS.md 为准
+alwaysApply: true
+---
+
+开发前读取并遵循仓库根目录的 [AGENTS.md](../../AGENTS.md)。本文件仅作入口，不另写规则。
