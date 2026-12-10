@@ -55,4 +55,16 @@ $env:CORE_WORKSPACE = '..\oai-ads-workflow-core'
 node --import tsx --test tests/runtime-contract.test.mjs
 ```
 
+## 提交署名
+
+由 AI 编程工具参与完成的提交，必须在提交信息末尾空一行后附上该工具的署名，每个工具一行，不得省略或改写：
+
+| 工具 | 署名 |
+| --- | --- |
+| Codex | `Co-authored-by: Codex <codex@openai.com>` |
+| Cursor | `Co-authored-by: Cursor <cursoragent@cursor.com>` |
+| Claude Code | `Co-authored-by: Claude Code <noreply@anthropic.com>` |
+
+多个工具参与同一提交时，各自署名都要保留。只写当前实际参与的工具，不要替其他工具署名。
+
 文档统一使用中文；命令、标识符和文件名保持原样。
