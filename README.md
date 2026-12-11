@@ -4,6 +4,10 @@ AutoOAI 的 Rust 内核，编译为 WebAssembly。MV3 扩展从本仓库的 GitH
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
+双仓库的宿主边界、按需应用分发和迁移顺序见 [AutoOAI 架构设计](docs/architecture.md)。
+
+应用中心的签名目录、地点核验、沙箱样例和发布流程见 [应用分发](docs/app-distribution.md)。
+
 ## 目录
 
 - `src/lib.rs`：提示词生成、严格的回复解析，以及基于 JSON 的精简 Wasm ABI。

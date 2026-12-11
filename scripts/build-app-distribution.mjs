@@ -1,0 +1,101 @@
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const packages = [
+  { id: 'sandbox-sample', file: 'app.js', hostApiVersion: 1, capability: 'sample.read' },
+  { id: 'location-check', file: 'location-check.json', hostApiVersion: 2, capability: 'location.check' },
+];
+const releaseVersion = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const maxLifetime = 30 * 24 * 60 * 60 * 1000;
+
+export function signAppDocument(document, key) {
+  if (key.asymmetricKeyType !== 'rsa') throw new Error('An RSA app signing key is required.');
+  const body = Buffer.from(JSON.stringify(document));
+  return Buffer.from(`${JSON.stringify({
+    keyId: 'core-app-v1',
+    body: body.toString('base64'),
+    signature: sign('RSA-SHA256', body, key).toString('base64'),
+  })}\n`);
+}
+
+async function buildPackage({ id, file, hostApiVersion, capability }, key, output) {
+  const meta = JSON.parse(await readFile(new URL(`../apps/${id}/package.json`, import.meta.url), 'utf8'));
+  if (!releaseVersion.test(meta.version) || !releaseVersion.test(meta.minimumHostVersion)
+    || typeof meta.title !== 'string' || !meta.title.trim() || meta.title.length > 80
+    || typeof meta.description !== 'string' || meta.description.length > 240) throw new Error(`Invalid metadata for ${id}.`);
+  const source = await readFile(new URL(`../apps/${id}/${file}`, import.meta.url));
+  if (!source.length || source.length > 64 * 1024) throw new Error(`Invalid entry size for ${id}.`);
+  const manifest = signAppDocument({
+    type: 'app-package', schemaVersion: 1, id, version: meta.version,
+    minimumHostVersion: meta.minimumHostVersion, hostApiVersion,
+    capabilities: [capability], entry: { file, size: source.length, sha256: digest(source) },
+  }, key);
+  const manifestSha256 = digest(manifest);
+  const tag = `app-${id}-v${meta.version}`;
+  const assets = join(output, tag);
+  await mkdir(assets, { recursive: true });
+  await Promise.all([
+    writeFile(join(assets, file), source),
+    writeFile(join(assets, 'app-manifest.json'), manifest),
+  ]);
+  return { tag, entry: { id, version: meta.version, title: meta.title, description: meta.description, manifestSha256 } };
+}
+
+async function buildDistribution({ key, sequence, now = Date.now(), revokedManifestDigests = [], output }, selected) {
+  if (!Number.isSafeInteger(sequence) || sequence < 1) throw new Error('A positive catalog sequence is required.');
+  if (!Array.isArray(revokedManifestDigests) || revokedManifestDigests.length > 256 || new Set(revokedManifestDigests).size !== revokedManifestDigests.length
+    || revokedManifestDigests.some(digest => !/^[a-f0-9]{64}$/.test(digest))) throw new Error('Invalid revoked manifest digests.');
+  const bundles = await Promise.all(selected.map(pkg => buildPackage(pkg, key, output)));
+  const apps = bundles.map(bundle => bundle.entry).filter(entry => !revokedManifestDigests.includes(entry.manifestSha256));
+  const catalog = signAppDocument({
+    type: 'app-catalog', schemaVersion: 1, sequence,
+    issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + maxLifetime).toISOString(),
+    apps, revokedManifestDigests,
+  }, key);
+  await writeFile(join(output, 'catalog.json'), catalog);
+  return bundles;
+}
+
+export function buildAppDistribution(options) {
+  return buildDistribution(options, packages);
+}
+
+export async function buildSampleDistribution(options) {
+  const [{ tag, entry }] = await buildDistribution(options, [packages[0]]);
+  return { tag, manifestSha256: entry.manifestSha256 };
+}
+
+async function previousCatalog(key) {
+  const text = await readFile(new URL('../registry/catalog.json', import.meta.url), 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (text === undefined) return { sequence: 0, revokedManifestDigests: [] };
+  const envelope = JSON.parse(text);
+  const body = Buffer.from(envelope.body, 'base64');
+  if (envelope.keyId !== 'core-app-v1'
+    || !verify('RSA-SHA256', body, createPublicKey(key), Buffer.from(envelope.signature, 'base64'))) {
+    throw new Error('The current catalog signature does not match the app signing key.');
+  }
+  const prior = JSON.parse(body);
+  if (prior.type !== 'app-catalog' || prior.schemaVersion !== 1 || !Number.isSafeInteger(prior.sequence)
+    || !Array.isArray(prior.revokedManifestDigests)) throw new Error('The current catalog has an invalid schema.');
+  return prior;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const encodedKey = process.env.CORE_APP_SIGNING_PRIVATE_KEY_B64;
+  if (!encodedKey) throw new Error('CORE_APP_SIGNING_PRIVATE_KEY_B64 is required.');
+  const key = createPrivateKey(Buffer.from(encodedKey, 'base64'));
+  const sequence = Number(process.env.APP_CATALOG_SEQUENCE);
+  const prior = await previousCatalog(key);
+  if (!(sequence > prior.sequence)) throw new Error('The new catalog sequence must exceed the published sequence.');
+  const requested = JSON.parse(process.env.APP_CATALOG_REVOKED_DIGESTS || '[]');
+  if (!Array.isArray(requested)) throw new Error('A JSON list of revoked manifest digests is required.');
+  const bundles = await buildAppDistribution({
+    key, sequence, revokedManifestDigests: [...new Set([...prior.revokedManifestDigests, ...requested])], output: 'dist/apps',
+  });
+  for (const { tag, entry } of bundles) console.log(`Prepared ${tag} (${entry.manifestSha256})`);
+}

@@ -28,4 +28,4 @@ jobs:
         with:
           node-version: "22.24.0"
           package-manager-cache: false
-      - run: node --test tests/publish-runtime.test.mjs
+      - run: node --test tests/*.test.mjs
