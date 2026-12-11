@@ -21,9 +21,8 @@ const outputDir = resolve(root, "dist");
 await mkdir(outputDir, { recursive: true });
 const assetPath = resolve(outputDir, "core.wasm");
 await writeFile(assetPath, wasm);
-// Existing v1.0.0 clients require the original URL recorded in the signed manifest.
-const repository = crateVersion === "1.0.0" ? "Ben8368/oai-ads-workflow-core" : "Ben8368/WebOS";
-const url = `https://github.com/${repository}/releases/download/${release.tag_name}/core.wasm`;
+// WebKernel v0.1.0 requires this exact URL for every runtime version it can load.
+const url = `https://github.com/Ben8368/oai-ads-workflow-core/releases/download/${release.tag_name}/core.wasm`;
 const fields = {
   schemaVersion: 1,
   abiVersion: 1,

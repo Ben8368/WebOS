@@ -33,7 +33,8 @@ export default function AutoOaiApp({ host }: { host: LocationHost }) {
   const [file, setFile] = useState<File>()
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [readError, setReadError] = useState('')
+  const [actionError, setActionError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -41,9 +42,14 @@ export default function AutoOaiApp({ host }: { host: LocationHost }) {
     function update() {
       const request = ++revision
       void host.read().then(value => {
-        if (active && request === revision) setQueue(value)
+        if (active && request === revision) {
+          setQueue(value)
+          setReadError('')
+        }
       }, failure => {
-        if (active && request === revision) setError(String(failure))
+        if (active && request === revision) {
+          setReadError(failure instanceof Error ? failure.message : String(failure))
+        }
       })
     }
     const unsubscribe = host.subscribe(update)
@@ -53,9 +59,9 @@ export default function AutoOaiApp({ host }: { host: LocationHost }) {
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
-    setError('')
+    setActionError('')
     try { await action() }
-    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+    catch (failure) { setActionError(failure instanceof Error ? failure.message : String(failure)) }
     finally { setBusy(false) }
   }
 
@@ -63,6 +69,7 @@ export default function AutoOaiApp({ host }: { host: LocationHost }) {
     <section className="auto-oai-app">
       <form onSubmit={event => {
         event.preventDefault()
+        if (busy) return
         const form = event.currentTarget
         void perform(async () => {
           await host.add(places, file)
@@ -71,9 +78,9 @@ export default function AutoOaiApp({ host }: { host: LocationHost }) {
           setPlaces('')
         })
       }}>
-        <label>导入地点（Excel / CSV / TXT）<input type="file" accept=".xlsx,.csv,.txt"
+        <label>导入地点（Excel / CSV / TXT）<input type="file" accept=".xlsx,.csv,.txt" disabled={busy}
           onChange={event => setFile(event.currentTarget.files?.[0])} /></label>
-        <label>或粘贴地点（每行一个）<textarea value={places} rows={3}
+        <label>或粘贴地点（每行一个）<textarea value={places} rows={3} disabled={busy}
           onChange={event => setPlaces(event.currentTarget.value)} /></label>
         <button className="app-tool-button" type="submit" disabled={busy || (!file && !places.trim())}>加入队列</button>
       </form>
@@ -90,7 +97,8 @@ export default function AutoOaiApp({ host }: { host: LocationHost }) {
         <button className="app-tool-button" disabled={busy || !queue?.jobs.length}
           onClick={() => void perform(host.exportResults)}>导出 CSV</button>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {readError && <p role="alert">{readError}</p>}
+      {actionError && <p role="alert">{actionError}</p>}
       <h2>核验任务</h2>
       {queue?.jobs.length === 0 && <p>暂无任务。</p>}
       <ul>

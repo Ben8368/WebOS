@@ -1,12 +1,42 @@
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { publishRuntime } from "../scripts/publish-runtime.mjs";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+test("future runtime manifests keep the URL expected by extension v0.1.0", async t => {
+  const root = await mkdtemp(join(tmpdir(), "core-build-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const scriptDir = join(root, "scripts");
+  const releaseDir = join(root, "target", "wasm32-unknown-unknown", "release");
+  const eventPath = join(root, "event.json");
+  await Promise.all([mkdir(scriptDir), mkdir(releaseDir, { recursive: true })]);
+  await Promise.all([
+    copyFile(new URL("../scripts/build-runtime.mjs", import.meta.url), join(scriptDir, "build-runtime.mjs")),
+    writeFile(join(root, "Cargo.toml"), '[package]\nversion = "1.0.1"\n'),
+    writeFile(join(releaseDir, "webos.wasm"), Buffer.from([0, 97, 115, 109, 1, 0, 0, 0])),
+    writeFile(eventPath, JSON.stringify({
+      action: "published",
+      release: { draft: false, prerelease: false, tag_name: "v1.0.1", published_at: "2026-12-11T00:00:00Z" },
+    })),
+  ]);
+  execFileSync(process.execPath, [join(scriptDir, "build-runtime.mjs")], {
+    env: {
+      ...process.env,
+      GITHUB_EVENT_PATH: eventPath,
+      CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64: Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })).toString("base64"),
+    },
+  });
+  const manifest = await readFile(join(root, "dist", "runtime-manifest.json"));
+  const signature = await readFile(join(root, "dist", "runtime-manifest.sig"), "ascii");
+  assert.ok(verify("RSA-SHA256", manifest, publicKey, Buffer.from(signature.trim(), "base64")));
+  assert.equal(JSON.parse(manifest).wasm.url, "https://github.com/Ben8368/oai-ads-workflow-core/releases/download/v1.0.1/core.wasm");
+});
 
 async function fixture(t) {
   const dist = await mkdtemp(join(tmpdir(), "core-release-test-"));
