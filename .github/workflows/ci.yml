@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -29,3 +30,14 @@ jobs:
           node-version: "22.24.0"
           package-manager-cache: false
       - run: node --test tests/*.test.mjs
+      - name: Validate driver catalog against main
+        if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref != 'refs/heads/main')
+        env:
+          CORE_DRIVER_PUBLIC_KEY_B64: ${{ vars.CORE_DRIVER_PUBLIC_KEY_B64 }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            node scripts/check-driver-catalog.mjs
+          else
+            git fetch --no-tags --depth=1 origin refs/heads/main
+            node scripts/check-driver-catalog.mjs FETCH_HEAD
+          fi
