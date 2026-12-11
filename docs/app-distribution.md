@@ -2,14 +2,31 @@
 
 `apps/sandbox-sample/` 是按需安装的沙箱样例，宿主 API 为 1。它请求 `sample.read`，从 MV3 读取两条合成测试数据并返回文本结果。
 
-`apps/location-check/` 是地点核验应用，宿主 API 为 2。它请求 `location.check`，提供界面文案、任务动作顺序和回复稳定判定参数。MV3 按固定组件渲染界面，使用内置小红书和豆包驱动、站点授权及签名 Wasm。应用包更新沿用 Wasm ABI 1。
+`apps/location-check/` 是地点核验的兼容应用包，宿主 API 为 2。它声明 `location.check`，提供任务动作顺序和回复稳定判定参数。当前 MV3 已从工作台和应用中心移除该应用入口，保留原签名包和后台任务兼容逻辑。应用包沿用 Wasm ABI 1。
 
 ## 签名目录和包
 
 - 目录入口为 Core `main` 的 `registry/catalog.json`。目录正文包含 `type: app-catalog`、`schemaVersion: 1`、递增的 `sequence`、`issuedAt`、`expiresAt`、`apps` 和 `revokedManifestDigests`。目录条目包含应用 ID、版本、展示名称、描述、包清单 SHA-256。目录最长有效 30 天。
-- 应用发布坐标为 `app-<id>-v<version>`。每个包包含 `app-manifest.json` 和一个入口文件，沙箱样例使用 `app.js`，地点核验使用 `location-check.json`。包清单正文绑定 `type: app-package`、应用 ID、版本、宿主 API 和最低版本、所需宿主权限，以及入口文件名、字节数和 SHA-256。
+- 应用发布坐标为 `app-<id>-v<version>`。每个包包含 `app-manifest.json` 和一个入口文件。包清单正文绑定 `type: app-package`、应用 ID、版本、`runtime`、宿主 API 和最低版本、所需宿主能力，以及入口文件名、字节数和 SHA-256。
 - 两种正文都放进包含 `keyId`、`body`、`signature` 的 JSON 外层。`body` 是原始正文的 Base64，`signature` 是对原始正文做 RSA-SHA256 后的 Base64。包清单 SHA-256 覆盖整个清单文件。MV3 先核对签名和摘要，再读取字段或运行脚本。目录与包清单使用 `core-app-v1` 公钥，按正文类型区分用途。
 - MV3 记住本机已接受的最大目录序号和正文摘要，拒绝回放或同序号不同正文。已安装版本启动前重新获取签名目录，并复核本地入口文件和清单。撤销的版本可以停用或卸载。同一版本的文件发布后保持固定。
+
+| `runtime` | `hostApiVersion` | 入口 | 宿主支持 |
+| --- | --- | --- | --- |
+| `javascript` | 1 | `app.js` | 沙箱运行，支持经应用授权的 `sample.read` |
+| `workflow` | 2 | `location-check.json` | 地点核验后台任务兼容，要求 `location.check` |
+| `javascript` | 3 | `app.js` | 沙箱运行，支持 `host.capabilities` 和 `sample.records` |
+
+新版 MV3 先按签名清单的 `runtime` 选择处理器，再复核 API 版本、入口和能力。旧清单没有 `runtime` 时，按原 API 版本识别，已安装的包和固定在任务检查点的原包仍可读取。旧版 MV3 可继续识别 API 1 和 2 的包。API 3 的应用须在支持该版本的 MV3 发布后启用。发布过的版本沿用原字节及摘要。为已发布的包添加字段或更新 SDK 后重新打包时，使用新的应用版本发布。
+
+## JavaScript 应用 SDK
+
+在 `apps/<id>/` 添加 `package.json` 和 `app.js`。清单声明 `runtime: javascript`、`hostApiVersion: 3` 和所需的 `capabilities`。签名脚本发现应用目录，将 `sdk/sandbox.js` 与应用源码合为单一入口并签署。可以从 [浏览器能力应用](../apps/host-capabilities/app.js) 开始。
+
+- `runAutoOaiApp(async host => ({ title, rows }))` 是入口。返回标题和字符串数组，由工作台呈现。
+- `host.features()` 需要 `host.capabilities`，返回标签页、注入、主机权限检查、CPU 和内存接口的可用性布尔值。
+- `host.withSampleRecords(read)` 需要 `sample.records`。SDK 打开句柄、读取合成记录并释放句柄。句柄只在创建它的应用运行中有效，停用或终止运行时由宿主回收。
+- 每次运行有 5 秒和 8 次请求的上限。工作台的授权提示来自签名清单，宿主逐次检查当前授权。能力探测的布尔值不代表应用获得直接调用对应 Chrome API 的权限。
 
 ## 正式发布
 

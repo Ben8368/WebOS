@@ -1,0 +1,12 @@
+{
+  "type": "site-driver",
+  "schemaVersion": 1,
+  "id": "xhs-search",
+  "version": "1.0.0",
+  "origin": "https://www.xiaohongshu.com",
+  "operation": "read-search-covers",
+  "selectors": {
+    "card": "section.note-item, div.note-item",
+    "cover": "a.cover img, img.cover, a[href*=\"/explore/\"] img, a[href*=\"/search_result/\"] img"
+  }
+}

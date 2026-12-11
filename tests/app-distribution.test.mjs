@@ -33,6 +33,8 @@ test('signed catalog binds the versioned app assets and omits a revoked version'
   assert.equal(catalog.apps[0].manifestSha256, hash(manifest));
   assert.equal(pkg.version, catalog.apps[0].version);
   assert.equal(pkg.type, 'app-package');
+  assert.equal(pkg.runtime, 'javascript');
+  assert.equal(pkg.hostApiVersion, 1);
   assert.deepEqual(pkg.capabilities, ['sample.read']);
   assert.deepEqual(pkg.entry, { file: 'app.js', size: source.length, sha256: hash(source) });
 
@@ -45,9 +47,15 @@ test('signed catalog binds the versioned app assets and omits a revoked version'
   await assert.rejects(buildSampleDistribution({ ...options, sequence: 0 }), /sequence/);
 
   const bundles = await buildAppDistribution({ ...options, sequence: 3, revokedManifestDigests: [manifestSha256] });
-  assert.deepEqual(bundles.map(bundle => bundle.entry.id), ['sandbox-sample', 'location-check']);
-  const location = bundles[1];
-  assert.deepEqual(document(await readFile(catalogFile)).apps, [location.entry]);
+  assert.deepEqual(bundles.map(bundle => bundle.entry.id), ['host-capabilities', 'location-check', 'sandbox-sample']);
+  const [capabilities, location] = bundles;
+  assert.deepEqual(document(await readFile(catalogFile)).apps, [capabilities.entry, location.entry]);
+  const sdkSource = await readFile(join(root, capabilities.tag, 'app.js'));
+  const sdkPackage = document(await readFile(join(root, capabilities.tag, 'app-manifest.json')));
+  assert.equal(sdkPackage.hostApiVersion, 3);
+  assert.deepEqual(sdkPackage.capabilities, ['host.capabilities', 'sample.records']);
+  assert.equal(sdkPackage.entry.sha256, hash(sdkSource));
+  assert.match(sdkSource.toString(), /function runAutoOaiApp/);
   const locationPath = join(root, location.tag);
   const locationManifest = await readFile(join(locationPath, 'app-manifest.json'));
   const locationSource = await readFile(join(locationPath, 'location-check.json'));
@@ -55,6 +63,7 @@ test('signed catalog binds the versioned app assets and omits a revoked version'
   const signedLocation = document(locationManifest);
   assert.equal(signedLocation.id, 'location-check');
   assert.equal(signedLocation.hostApiVersion, 2);
+  assert.equal(signedLocation.runtime, 'workflow');
   assert.deepEqual(signedLocation.capabilities, ['location.check']);
   assert.deepEqual(signedLocation.entry, { file: 'location-check.json', size: locationSource.length, sha256: hash(locationSource) });
   assert.equal(JSON.parse(locationSource).workflow.recover, 'collect-reply');

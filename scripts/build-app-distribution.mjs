@@ -1,12 +1,9 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const packages = [
-  { id: 'sandbox-sample', file: 'app.js', hostApiVersion: 1, capability: 'sample.read' },
-  { id: 'location-check', file: 'location-check.json', hostApiVersion: 2, capability: 'location.check' },
-];
+const idPattern = /^[a-z][a-z0-9-]{0,39}$/;
 const releaseVersion = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const maxLifetime = 30 * 24 * 60 * 60 * 1000;
@@ -21,17 +18,30 @@ export function signAppDocument(document, key) {
   })}\n`);
 }
 
-async function buildPackage({ id, file, hostApiVersion, capability }, key, output) {
+async function buildPackage(id, key, output) {
   const meta = JSON.parse(await readFile(new URL(`../apps/${id}/package.json`, import.meta.url), 'utf8'));
   if (!releaseVersion.test(meta.version) || !releaseVersion.test(meta.minimumHostVersion)
     || typeof meta.title !== 'string' || !meta.title.trim() || meta.title.length > 80
     || typeof meta.description !== 'string' || meta.description.length > 240) throw new Error(`Invalid metadata for ${id}.`);
-  const source = await readFile(new URL(`../apps/${id}/${file}`, import.meta.url));
+  const { runtime, hostApiVersion = runtime === 'workflow' ? 2 : 1,
+    capabilities = runtime === 'workflow' ? ['location.check'] : ['sample.read'] } = meta;
+  const workflow = id === 'location-check' && runtime === 'workflow' && hostApiVersion === 2;
+  const javascript = id !== 'location-check' && runtime === 'javascript' && [1, 3].includes(hostApiVersion);
+  const allowed = workflow ? ['location.check'] : hostApiVersion === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records'];
+  if ((!workflow && !javascript) || !Array.isArray(capabilities) || new Set(capabilities).size !== capabilities.length
+    || capabilities.some(capability => !allowed.includes(capability)) || workflow && capabilities.length !== 1) {
+    throw new Error(`Invalid runtime or capabilities for ${id}.`);
+  }
+  const file = workflow ? 'location-check.json' : 'app.js';
+  const entry = await readFile(new URL(`../apps/${id}/${file}`, import.meta.url));
+  const source = hostApiVersion === 3
+    ? Buffer.concat([await readFile(new URL('../sdk/sandbox.js', import.meta.url)), Buffer.from('\n'), entry])
+    : entry;
   if (!source.length || source.length > 64 * 1024) throw new Error(`Invalid entry size for ${id}.`);
   const manifest = signAppDocument({
     type: 'app-package', schemaVersion: 1, id, version: meta.version,
-    minimumHostVersion: meta.minimumHostVersion, hostApiVersion,
-    capabilities: [capability], entry: { file, size: source.length, sha256: digest(source) },
+    minimumHostVersion: meta.minimumHostVersion, hostApiVersion, runtime,
+    capabilities, entry: { file, size: source.length, sha256: digest(source) },
   }, key);
   const manifestSha256 = digest(manifest);
   const tag = `app-${id}-v${meta.version}`;
@@ -59,12 +69,15 @@ async function buildDistribution({ key, sequence, now = Date.now(), revokedManif
   return bundles;
 }
 
-export function buildAppDistribution(options) {
+export async function buildAppDistribution(options) {
+  const directories = await readdir(new URL('../apps/', import.meta.url), { withFileTypes: true });
+  const packages = directories.filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  if (packages.length > 16 || packages.some(id => !idPattern.test(id))) throw new Error('Invalid app directory list.');
   return buildDistribution(options, packages);
 }
 
 export async function buildSampleDistribution(options) {
-  const [{ tag, entry }] = await buildDistribution(options, [packages[0]]);
+  const [{ tag, entry }] = await buildDistribution(options, ['sandbox-sample']);
   return { tag, manifestSha256: entry.manifestSha256 };
 }
 
