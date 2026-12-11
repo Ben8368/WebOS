@@ -1,5 +1,5 @@
 [package]
-name = "oai-ads-workflow-core"
+name = "webos"
 version = "1.0.0"
 edition = "2021"
 publish = false

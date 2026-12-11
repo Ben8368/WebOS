@@ -2,7 +2,7 @@
 
 `apps/sandbox-sample/` 是按需安装的沙箱样例，宿主 API 为 1。它请求 `sample.read`，从 MV3 读取两条合成测试数据并返回文本结果。
 
-`apps/location-check/` 是地点核验的兼容应用包，宿主 API 为 2。它声明 `location.check`，提供任务动作顺序和回复稳定判定参数。当前 MV3 已从工作台和应用中心移除该应用入口，保留原签名包和后台任务兼容逻辑。应用包沿用 Wasm ABI 1。
+`apps/location-check/` 是地点核验的兼容应用包，宿主 API 为 2。它声明 `location.check`，提供任务动作顺序和回复稳定判定参数。WebVPS 通过应用中心安装 AutoOAI（应用 ID 仍为 location-check），复用原签名包和后台任务兼容逻辑。应用包沿用 Wasm ABI 1。
 
 ## 签名目录和包
 
@@ -16,6 +16,7 @@
 | `javascript` | 1 | `app.js` | 沙箱运行，支持经应用授权的 `sample.read` |
 | `workflow` | 2 | `location-check.json` | 地点核验后台任务兼容，要求 `location.check` |
 | `javascript` | 3 | `app.js` | 沙箱运行，支持 `host.capabilities` 和 `sample.records` |
+| `desktop` | 4 | `desktop.json` | 文件管理、下载，要求 WebVPS 0.2.0 或更高版本 |
 
 新版 MV3 先按签名清单的 `runtime` 选择处理器，再复核 API 版本、入口和能力。旧清单没有 `runtime` 时，按原 API 版本识别，已安装的包和固定在任务检查点的原包仍可读取。旧版 MV3 可继续识别 API 1 和 2 的包。API 3 的应用须在支持该版本的 MV3 发布后启用。发布过的版本沿用原字节及摘要。为已发布的包添加字段或更新 SDK 后重新打包时，使用新的应用版本发布。
 
@@ -32,7 +33,7 @@
 
 1. 生成应用专用 RSA 密钥对，使用 Core 的 `app-release` Environment 保存 PEM 私钥的 Base64，Secret 名为 `CORE_APP_SIGNING_PRIVATE_KEY_B64`。把 SPKI DER 公钥的 Base64 配置为 Core 和 MV3 的仓库级 Actions Variable `CORE_APP_PUBLIC_KEY_B64`，分别用于合并检查和扩展验签。构建支持应用目录的工作台。现有 Wasm 和扩展凭证使用各自的签名密钥。
 2. 更新对应 `apps/<id>/` 下的入口文件和版本。在 Core `main` 运行 **Sign app distribution** 工作流，填写比已发布目录大的序号。工作流读取并验签当前目录，保留其撤销列表。需要紧急撤销时，在 `revoked_digests` 追加对应的包清单摘要。
-3. 下载 `signed-app-distribution`。将新增 `app-<id>-v<version>/` 中的两个文件上传到同名 GitHub prerelease。上传后重新下载，确认 SHA-256 与 Actions 产物逐个一致。重签目录时可复用资产字节一致的旧发布。应用包使用独立的发布标签，现有稳定版 Wasm 仍按原流程发布。
+3. 下载 `signed-app-distribution`。将新增 `app-<id>-v<version>/` 中的两个文件（清单和入口）上传到同名 GitHub prerelease。上传后重新下载，确认 SHA-256 与 Actions 产物逐个一致。重签目录时可复用资产字节一致的旧发布。应用包使用独立的发布标签，现有稳定版 Wasm 仍按原流程发布。
 4. 通过 PR 将产物 `catalog.json` 提交到 `registry/catalog.json`。必需 CI 对照 PR 测试合并所用的 `main` 版本，验证签名、递增序号、已有撤销记录和前序目录摘要。如果签发后 `main` 上的目录有更新，从当前 `main` 重新签发后替换 PR 产物。在目录到期前增加 `sequence` 并重新签发。应用中心读取失败时，用户仍可停用或卸载本机应用。
 
 应用部署只涉及 GitHub Release 资产和目录文件。样例在不具备工作台权限的 Sandbox 页面中启动独立 Worker，应用界面由工作台渲染。宿主通过独立消息通道绑定应用 ID 和包摘要，校验每次测试数据请求及输出，停用、超时或关闭工作台时终止 Worker。

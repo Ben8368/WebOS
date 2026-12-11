@@ -15,7 +15,7 @@ AutoOAI 是 MV3 浏览器扩展，不计划上架 Chrome 网上应用店（Chrom
 | `scripts/build.mjs` 只构建工作台、后台和样式。`appRegistry.tsx` 固定登记三个内置窗口，`AppCenter.tsx` 是静态界面。右侧「核心」已接入 `assertCoreReady`。 | 复用窗口和应用中心，从内置入口接入地点核验。下一步增加支持远程应用的通用窗口入口。 |
 | `panel.ts` 是待接入的地点核验实现。它把 DOM、任务循环、`locationChecker_v1` 存储、导入导出和 Chrome 调用放在一起，已有锁、发送前落盘和只读恢复。当前发布 manifest 没有 `storage`、`scripting` 或业务网站权限。 | 以原流程和测试为迁移基线。接入时明确恢复所需权限，保留面板现有防重复提交和历史结果导出语义。 |
 
-源码基线为 Core `077ae08`、MV3 `b91774f`。[Core 运行时](../src/lib.rs) · [MV3 构建入口](https://github.com/Ben8368/oai-ads-workflow-mv3/blob/b91774f00842312a520df02f0fc95eb6b936412f/scripts/build.mjs) · [旧地点核验流程](https://github.com/Ben8368/oai-ads-workflow-mv3/blob/b91774f00842312a520df02f0fc95eb6b936412f/extension/panel.ts)
+源码基线为 Core `077ae08`、MV3 `b91774f`。[Core 运行时](../src/lib.rs) · [MV3 构建入口](https://github.com/Ben8368/WebKernel/blob/b91774f00842312a520df02f0fc95eb6b936412f/scripts/build.mjs) · [旧地点核验流程](https://github.com/Ben8368/WebKernel/blob/b91774f00842312a520df02f0fc95eb6b936412f/extension/panel.ts)
 
 ## 两个仓库的职责
 

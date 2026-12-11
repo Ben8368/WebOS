@@ -15,12 +15,13 @@ const crateVersion = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
 if (release.tag_name !== `v${crateVersion}`) throw new Error("The Core Release tag must match Cargo.toml's package version.");
 if (!process.env.CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64) throw new Error("CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64 secret is required.");
 
-const wasmPath = resolve(root, "target/wasm32-unknown-unknown/release/oai_ads_workflow_core.wasm");
+const wasmPath = resolve(root, "target/wasm32-unknown-unknown/release/webos.wasm");
 const wasm = await readFile(wasmPath);
 const outputDir = resolve(root, "dist");
 await mkdir(outputDir, { recursive: true });
 const assetPath = resolve(outputDir, "core.wasm");
 await writeFile(assetPath, wasm);
+// WebKernel v0.1.0 requires this exact URL for every runtime version it can load.
 const url = `https://github.com/Ben8368/oai-ads-workflow-core/releases/download/${release.tag_name}/core.wasm`;
 const fields = {
   schemaVersion: 1,

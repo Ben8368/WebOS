@@ -27,12 +27,13 @@ function requireAssets(release, names) {
 }
 
 if (!/^\d+\.\d+\.\d+$/.test(config.latestCoreVersion)) throw new Error("Invalid latestCoreVersion.");
-const runtime = getRelease("oai-ads-workflow-core", `tags/v${config.latestCoreVersion}`);
+const runtime = getRelease("WebOS", `tags/v${config.latestCoreVersion}`);
 requireAssets(runtime, ["core.wasm", "runtime-manifest.json", "runtime-manifest.sig"]);
 
-const extension = getRelease("oai-ads-workflow-mv3", "latest");
+const extension = getRelease("WebKernel", "latest");
 const version = extension.tag_name.slice(1);
-requireAssets(extension, [`AutoOAI-${extension.tag_name}.zip`]);
+const artifactName = version === "0.1.0" ? "AutoOAI" : "WebVPS";
+requireAssets(extension, [`${artifactName}-${extension.tag_name}.zip`]);
 const releasedAt = new Date(extension.published_at).toISOString();
 const expiresAt = Date.parse(releasedAt) + 30 * day;
 const remaining = expiresAt - Date.now();

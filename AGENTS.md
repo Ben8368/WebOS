@@ -1,6 +1,6 @@
-# oai-ads-workflow-core 开发约定
+# WebOS 开发约定
 
-本仓库是 AutoOAI 的 Rust 内核，编译为 `wasm32-unknown-unknown`，通过 GitHub Releases 分发签名运行时，并在 `main` 分支公开 `runtime-config.json` 作为运行开关。消费端是 `Ben8368/oai-ads-workflow-mv3`（扩展在浏览器本地加载 Wasm）。本仓库不部署任何服务。
+本仓库管理 WebVPS 应用和 AutoOAI 核验运行时。Rust 运行时编译为 `wasm32-unknown-unknown`，通过 GitHub Releases 分发签名运行时，并在 `main` 分支公开 `runtime-config.json` 作为运行开关。消费端是 `Ben8368/WebKernel`（扩展在浏览器本地加载 Wasm）。本仓库不部署任何服务。
 
 ## 目录
 
