@@ -6,7 +6,8 @@
   "minimumCoreVersion": "1.0.0",
   "latestCoreVersion": "1.0.0",
   "releaseWindows": {
-    "0.1.0": "2026-12-10T03:54:22.000Z"
+    "0.1.0": "2026-12-10T03:54:22.000Z",
+    "0.2.0": "2026-12-11T13:24:37.000Z"
   },
   "revokedBuildIds": []
 }
