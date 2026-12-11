@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "title": "下载",
+  "description": "下载任务界面预览。",
+  "minimumHostVersion": "0.2.0",
+  "runtime": "desktop",
+  "hostApiVersion": 4,
+  "capabilities": []
+}

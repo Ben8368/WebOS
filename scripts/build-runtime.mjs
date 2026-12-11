@@ -15,13 +15,15 @@ const crateVersion = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
 if (release.tag_name !== `v${crateVersion}`) throw new Error("The Core Release tag must match Cargo.toml's package version.");
 if (!process.env.CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64) throw new Error("CORE_RUNTIME_SIGNING_PRIVATE_KEY_B64 secret is required.");
 
-const wasmPath = resolve(root, "target/wasm32-unknown-unknown/release/oai_ads_workflow_core.wasm");
+const wasmPath = resolve(root, "target/wasm32-unknown-unknown/release/webos.wasm");
 const wasm = await readFile(wasmPath);
 const outputDir = resolve(root, "dist");
 await mkdir(outputDir, { recursive: true });
 const assetPath = resolve(outputDir, "core.wasm");
 await writeFile(assetPath, wasm);
-const url = `https://github.com/Ben8368/oai-ads-workflow-core/releases/download/${release.tag_name}/core.wasm`;
+// Existing v1.0.0 clients require the original URL recorded in the signed manifest.
+const repository = crateVersion === "1.0.0" ? "Ben8368/oai-ads-workflow-core" : "Ben8368/WebOS";
+const url = `https://github.com/${repository}/releases/download/${release.tag_name}/core.wasm`;
 const fields = {
   schemaVersion: 1,
   abiVersion: 1,

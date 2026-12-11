@@ -1,12 +1,12 @@
-# oai-ads-workflow-core
+# WebOS
 
-AutoOAI 的 Rust 内核，编译为 WebAssembly。MV3 扩展从本仓库的 GitHub Releases 下载签名后的 Wasm 运行时，在扩展页本地执行提示词生成和回复解析。本仓库不部署 Worker 或应用服务器。
+WebOS 管理 WebVPS 的应用、签名应用目录、驱动和 Wasm 运行时。WebKernel 构建的扩展从本仓库的 GitHub Releases 下载签名后的 Wasm 运行时，在扩展页本地执行提示词生成和回复解析。本仓库不部署 Worker 或应用服务器。
 
 开发约定见 [AGENTS.md](AGENTS.md)。
 
 双仓库的宿主边界、按需应用分发和迁移顺序见 [AutoOAI 架构设计](docs/architecture.md)。
 
-应用中心的签名目录、地点核验、沙箱样例和发布流程见 [应用分发](docs/app-distribution.md)。
+应用中心的签名目录、沙箱样例和发布流程见 [应用分发](docs/app-distribution.md)。三个业务应用及双仓库协作见 [WebVPS 应用](docs/webvps-apps.md)。
 
 ## 目录
 

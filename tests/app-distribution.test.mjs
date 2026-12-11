@@ -49,9 +49,9 @@ test('signed catalog binds the versioned app assets and omits a revoked version'
   await assert.rejects(buildSampleDistribution({ ...options, sequence: 0 }), /sequence/);
 
   const bundles = await buildAppDistribution({ ...options, sequence: 3, revokedManifestDigests: [manifestSha256] });
-  assert.deepEqual(bundles.map(bundle => bundle.entry.id), ['host-capabilities', 'location-check', 'sandbox-sample']);
-  const [capabilities, location] = bundles;
-  assert.deepEqual(document(await readFile(catalogFile)).apps, [capabilities.entry, location.entry]);
+  assert.deepEqual(bundles.map(bundle => bundle.entry.id), ['fetcher', 'host-capabilities', 'location-check', 'sandbox-sample', 'workspace-settings']);
+  const [download, capabilities, location, , files] = bundles;
+  assert.deepEqual(document(await readFile(catalogFile)).apps, [download.entry, capabilities.entry, location.entry, files.entry]);
   const sdkSource = await readFile(join(root, capabilities.tag, 'app.js'));
   const sdkPackage = document(await readFile(join(root, capabilities.tag, 'app-manifest.json')));
   assert.equal(sdkPackage.hostApiVersion, 3);

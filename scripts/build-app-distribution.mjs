@@ -41,13 +41,16 @@ async function buildPackage(id, key, output, publishedApps) {
     capabilities = runtime === 'workflow' ? ['location.check'] : ['sample.read'] } = meta;
   const workflow = id === 'location-check' && runtime === 'workflow' && hostApiVersion === 2;
   const javascript = id !== 'location-check' && runtime === 'javascript' && [1, 3].includes(hostApiVersion);
-  const allowed = workflow ? ['location.check'] : hostApiVersion === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records'];
-  if ((!workflow && !javascript) || !Array.isArray(capabilities) || new Set(capabilities).size !== capabilities.length
+  const desktop = ['workspace-settings', 'fetcher'].includes(id) && runtime === 'desktop' && hostApiVersion === 4;
+  const allowed = desktop ? [] : workflow ? ['location.check'] : hostApiVersion === 1 ? ['sample.read'] : ['host.capabilities', 'sample.records'];
+  if ((!workflow && !javascript && !desktop) || !Array.isArray(capabilities) || new Set(capabilities).size !== capabilities.length
     || capabilities.some(capability => !allowed.includes(capability)) || workflow && capabilities.length !== 1) {
     throw new Error(`Invalid runtime or capabilities for ${id}.`);
   }
-  const file = workflow ? 'location-check.json' : 'app.js';
+  const file = workflow ? 'location-check.json' : desktop ? 'desktop.json' : 'app.js';
   const entry = await readFile(new URL(`../apps/${id}/${file}`, import.meta.url));
+  if (desktop && JSON.parse(entry).app !== id) throw new Error(`Invalid desktop entry for ${id}.`);
+  if (desktop && JSON.parse(entry).app !== id) throw new Error(`Invalid desktop entry for ${id}.`);
   const source = hostApiVersion === 3
     ? Buffer.concat([await readFile(new URL('../sdk/sandbox.js', import.meta.url)), Buffer.from('\n'), entry])
     : entry;
