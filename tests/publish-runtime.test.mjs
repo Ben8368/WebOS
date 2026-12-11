@@ -58,8 +58,8 @@ async function fixture(t) {
     published,
     uploads,
     wasm,
-    async run({ uploadError, alterDownload } = {}) {
-      await publishRuntime("v1.0.0", dist, publicKey, async (command, tag, ...args) => {
+    async run({ uploadError, alterDownload, activeKey = publicKey, previousPublicKey } = {}) {
+      return publishRuntime("v1.0.0", dist, activeKey, async (command, tag, ...args) => {
         assert.equal(tag, "v1.0.0");
         if (command === "view") {
           return JSON.stringify({ assets: [...published.keys()].map(name => ({ name })) });
@@ -81,7 +81,7 @@ async function fixture(t) {
           const name = patterns[i + 1];
           await writeFile(join(directory, name), name === alterDownload ? "changed" : published.get(name));
         }
-      });
+      }, previousPublicKey);
     },
   };
 }
@@ -117,4 +117,15 @@ test("a bundle with a bad signature cannot change the release", async t => {
   await writeFile(join(release.dist, "runtime-manifest.sig"), "invalid");
   await assert.rejects(release.run(), /signature does not match/);
   assert.deepEqual(release.uploads, []);
+});
+
+test("a restored signed release can resume during planned Core key rotation", async t => {
+  const release = await fixture(t);
+  const { publicKey: activeKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  await assert.rejects(release.run({ activeKey }), /signature does not match/);
+  assert.deepEqual(release.uploads, []);
+  const { signer, assets } = await release.run({ activeKey, previousPublicKey: publicKey });
+  assert.equal(signer, publicKey);
+  assert.deepEqual(assets, Object.fromEntries([...release.published].map(([name, bytes]) =>
+    [name, createHash("sha256").update(bytes).digest("hex")])));
 });

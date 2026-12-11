@@ -79,4 +79,6 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
           CORE_RUNTIME_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PUBLIC_KEY_B64 }}
+          CORE_RUNTIME_PREVIOUS_PUBLIC_KEY_B64: ${{ vars.CORE_RUNTIME_PREVIOUS_PUBLIC_KEY_B64 }}
+          RESTORED_SIGNED_BUNDLE: ${{ steps.bundle.outputs.restored }}
         run: node scripts/publish-runtime.mjs

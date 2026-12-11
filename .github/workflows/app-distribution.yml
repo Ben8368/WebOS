@@ -44,7 +44,7 @@ jobs:
           for bundle in dist/apps/app-*/; do
             tag="$(basename "$bundle")"
             if grep -Fxq -- "$tag" "$previous/tags"; then
-              gh release download "$tag" --pattern 'app-manifest.json' --pattern 'app.js' --pattern 'location-check.json' --pattern 'desktop.json' --pattern 'desktop.json' --dir "$previous/$tag"
+              gh release download "$tag" --pattern 'app-manifest.json' --pattern 'app.js' --pattern 'location-check.json' --pattern 'desktop.json' --dir "$previous/$tag"
               diff -qr "$bundle" "$previous/$tag"
             fi
           done

@@ -27,7 +27,7 @@ WebOS 管理 WebVPS 的应用、签名应用目录、驱动和 Wasm 运行时。
 3. 将对应公钥转为 SPKI DER 并做 Base64，在两个仓库都设置 Actions Variable `CORE_RUNTIME_PUBLIC_KEY_B64`。Core 发布前用它复核签名包，MV3 构建时将其内置到 JavaScript 中。私钥只保存在 Core 的 Actions Secret。
 4. 每次发布前，将 `Cargo.toml` 的 `version` 和 `Cargo.lock` 中对应的包版本改为目标版本并提交，然后创建与之匹配、tag 为 `vMAJOR.MINOR.PATCH` 的稳定版 GitHub Release。
 5. 发布工作流先把签名包保存为 Actions artifact，再上传 `core.wasm`、`runtime-manifest.json` 和 `runtime-manifest.sig`。重跑同一次工作流会复用该签名包；已存在的资产必须与之逐字节一致，才会补传缺失资产。工作流最后下载三个已发布资产并校验，通过后才报告成功。若原签名包已不可用且重新构建结果不同，请发布新版本。
-6. 扩展在执行前验证清单原始字节的签名和 Wasm 的 SHA-256。常规发布复用同一签名密钥。由于每个扩展构建都内置公钥，轮换密钥需要协调：先发布内置新公钥的扩展，再用新私钥签署 Core 清单；只内置旧公钥的已安装扩展无法验证新签名，除非另行增加兼容的多密钥验证。
+6. 扩展在执行前验证清单原始字节的签名和 Wasm 的 SHA-256。发布摘要记录源码提交、签名公钥指纹和复核后资产的 SHA-256。计划轮换按下节处理。
 
 生成并编码密钥的示例（在本地执行，不要提交 PEM 文件）：
 
@@ -41,7 +41,13 @@ openssl pkey -pubin -in core-runtime-public.pem -outform DER -out core-runtime-p
 
 第一段 Base64 填入 Core 的 `release` Environment Secret，第二段填入两个仓库的 Actions Variable。配置完成后，将本地私钥 PEM 安全备份，并从普通工作目录中删除。
 
-在 GitHub 仓库设置中，将 `release` Environment 限制为发布 tag，配置审批人，并用 Ruleset 限制 `v*` tag 的创建、更新和删除。发布工作流会检查 tag 指向的提交在 `main` 历史中。迁移时从私钥备份设置 Environment Secret，核对对应公钥后移除原仓库级同名 Secret。保留仓库级副本会让其他工作流仍可引用该私钥。
+在 GitHub 仓库设置中，将 `release` Environment 限制为发布 tag，并配置审批人。发布 tag 保护规则阻止移动或删除现有的 Core、应用和驱动发布标签。发布工作流检查稳定版 Core 标签指向的提交在 `main` 历史中。迁移时从私钥备份设置 Environment Secret，核对对应公钥后移除原仓库级同名 Secret。
+
+### 计划轮换 Core 签名密钥
+
+1. 在 WebKernel 保留当前 `CORE_RUNTIME_PUBLIC_KEY_B64`，把下一把公钥保存为 `CORE_RUNTIME_ROTATION_PUBLIC_KEY_B64`。先发布并部署同时信任两把公钥的扩展。
+2. 在 WebOS 把旧公钥设为 `CORE_RUNTIME_PREVIOUS_PUBLIC_KEY_B64`，再切换 `CORE_RUNTIME_PUBLIC_KEY_B64` 与 `release` Environment 私钥。发布新 Core 版本。历史发布保留原签名和资产，恢复同一次发布时才允许使用旧公钥复核已存档的签名包。
+3. 确认新版本发布通过，再更新运行配置。过渡期内仍需恢复旧 Core 任务时保留旧公钥。旧任务结束后发布仅信任新公钥的扩展，并退役旧公钥变量。按应用分发流程独立演练应用密钥轮换。
 
 ## 维护运行配置
 

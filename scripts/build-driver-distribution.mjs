@@ -1,14 +1,14 @@
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { reportRelease, sha256 } from './release-audit.mjs';
 
 const keyId = 'core-driver-v1';
 const id = 'xhs-search';
 const digestPattern = /^[a-f0-9]{64}$/;
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const lifetime = 30 * 24 * 60 * 60 * 1000;
-const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const isDigest = value => typeof value === 'string' && digestPattern.test(value);
 
 function validRevocations(digests) {
@@ -106,9 +106,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const published = await readFile(new URL('../registry/drivers.json', import.meta.url)).catch(error => {
     if (error.code !== 'ENOENT') throw error;
   });
+  const sequence = Number(process.env.DRIVER_CATALOG_SEQUENCE);
   const { tag, driver } = await buildNextDriverDistribution({
-    key, sequence: Number(process.env.DRIVER_CATALOG_SEQUENCE),
+    key, sequence,
     revokedDigests: JSON.parse(process.env.DRIVER_CATALOG_REVOKED_DIGESTS || '[]'), output: 'dist/drivers',
   }, published);
-  console.log(`Prepared ${tag} (${driver.sha256})`);
+  await reportRelease({
+    kind: '签名驱动目录', key: createPublicKey(key), sequence, tag, driverSha256: driver.sha256,
+    catalogSha256: sha256(await readFile('dist/drivers/drivers.json')),
+  });
 }

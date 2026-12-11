@@ -1,11 +1,11 @@
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { reportRelease, sha256 as digest } from './release-audit.mjs';
 
 const idPattern = /^[a-z][a-z0-9-]{0,39}$/;
 const releaseVersion = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
-const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const maxLifetime = 30 * 24 * 60 * 60 * 1000;
 
@@ -37,6 +37,11 @@ async function buildPackage(id, key, output, publishedApps) {
   if (!releaseVersion.test(meta.version) || !releaseVersion.test(meta.minimumHostVersion)
     || typeof meta.title !== 'string' || !meta.title.trim() || meta.title.length > 80
     || typeof meta.description !== 'string' || meta.description.length > 240) throw new Error(`Invalid metadata for ${id}.`);
+  const dependencyFields = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+  if (dependencyFields.some(name => Object.hasOwn(meta, name)
+    && (!meta[name] || typeof meta[name] !== 'object' || Array.isArray(meta[name]) || Object.keys(meta[name]).length))) {
+    throw new Error(`App ${id} must ship a self-contained entry under schema version 1.`);
+  }
   const { runtime, hostApiVersion = runtime === 'workflow' ? 2 : 1,
     capabilities = runtime === 'workflow' ? ['location.check'] : ['sample.read'] } = meta;
   const workflow = id === 'location-check' && runtime === 'workflow' && hostApiVersion === 2;
@@ -49,7 +54,6 @@ async function buildPackage(id, key, output, publishedApps) {
   }
   const file = workflow ? 'location-check.json' : desktop ? 'desktop.json' : 'app.js';
   const entry = await readFile(new URL(`../apps/${id}/${file}`, import.meta.url));
-  if (desktop && JSON.parse(entry).app !== id) throw new Error(`Invalid desktop entry for ${id}.`);
   if (desktop && JSON.parse(entry).app !== id) throw new Error(`Invalid desktop entry for ${id}.`);
   const source = hostApiVersion === 3
     ? Buffer.concat([await readFile(new URL('../sdk/sandbox.js', import.meta.url)), Buffer.from('\n'), entry])
@@ -158,9 +162,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const published = await readFile(new URL('../registry/catalog.json', import.meta.url)).catch(error => {
     if (error.code !== 'ENOENT') throw error;
   });
+  const sequence = Number(process.env.APP_CATALOG_SEQUENCE);
   const bundles = await buildNextAppDistribution({
-    key, sequence: Number(process.env.APP_CATALOG_SEQUENCE),
+    key, sequence,
     revokedManifestDigests: JSON.parse(process.env.APP_CATALOG_REVOKED_DIGESTS || '[]'), output: 'dist/apps',
   }, published, previous);
-  for (const { tag, entry } of bundles) console.log(`Prepared ${tag} (${entry.manifestSha256})`);
+  await reportRelease({
+    kind: '签名应用目录', key: createPublicKey(key), sequence,
+    catalogSha256: digest(await readFile('dist/apps/catalog.json')),
+    packages: bundles.map(({ tag, entry }) => ({ tag, manifestSha256: entry.manifestSha256 })),
+  });
 }
