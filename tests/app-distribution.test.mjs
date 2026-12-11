@@ -4,7 +4,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { buildAppDistribution, buildNextAppDistribution, buildSampleDistribution, signAppDocument } from '../scripts/build-app-distribution.mjs';
+import { assertAppCatalogUpdate, buildAppDistribution, buildNextAppDistribution, buildSampleDistribution, signAppDocument } from '../scripts/build-app-distribution.mjs';
+
+const readBody = bytes => JSON.parse(Buffer.from(JSON.parse(bytes).body, 'base64'));
 
 test('signed catalog binds the versioned app assets and omits a revoked version', async t => {
   const root = await mkdtemp(join(tmpdir(), 'core-app-signing-'));
@@ -100,5 +102,43 @@ test('app key rotation verifies the prior catalog, carries revocations forward a
   assert.equal(catalog.sequence, 5);
   assert.deepEqual(catalog.revokedManifestDigests, [firstRevocation, secondRevocation]);
   assert.equal(catalog.apps.length, prior.apps.length);
-  await buildNextAppDistribution({ ...options, sequence: 6, output }, await readFile(join(output, 'catalog.json')));
+  const rotated = await readFile(join(output, 'catalog.json'));
+  assertAppCatalogUpdate(olderVersion, rotated, next.publicKey, old.publicKey);
+  assert.throws(() => assertAppCatalogUpdate(olderVersion, rotated, next.publicKey), /signature/);
+  const signedByOld = signAppDocument(catalog, old.privateKey);
+  assert.throws(() => assertAppCatalogUpdate(olderVersion, signedByOld, next.publicKey, old.publicKey), /signature/);
+  await buildNextAppDistribution({ ...options, sequence: 6, output }, rotated);
+});
+
+test('app catalog publication rejects stale signed catalogs and preserves all published revocations', async t => {
+  const output = await mkdtemp(join(tmpdir(), 'core-app-publish-'));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const catalogFile = join(output, 'catalog.json');
+  async function build(sequence, published, revokedManifestDigests) {
+    await buildNextAppDistribution({ key: privateKey, sequence, output, revokedManifestDigests }, published);
+    return readFile(catalogFile);
+  }
+
+  const first = await build(1, undefined);
+  assertAppCatalogUpdate(undefined, first, publicKey);
+  const firstDocument = readBody(first);
+  assert.equal(firstDocument.previousCatalogSha256, null);
+  delete firstDocument.previousCatalogSha256;
+  const legacy = signAppDocument(firstDocument, privateKey);
+  const revoked = firstDocument.apps[0].manifestSha256;
+  const emergency = await build(2, legacy, [revoked]);
+  assertAppCatalogUpdate(legacy, emergency, publicKey);
+
+  const stale = await build(3, legacy);
+  assertAppCatalogUpdate(legacy, stale, publicKey);
+  assert.throws(() => assertAppCatalogUpdate(emergency, stale, publicKey), /retain all published revocations/);
+  const staleWithRevocations = await build(3, legacy, [revoked]);
+  assert.throws(() => assertAppCatalogUpdate(emergency, staleWithRevocations, publicKey), /changed after signing/);
+  assert.throws(() => assertAppCatalogUpdate(emergency, undefined, publicKey), /cannot be removed/);
+  assert.throws(() => assertAppCatalogUpdate(emergency, emergency, publicKey), /exceed the published sequence/);
+
+  const fresh = await build(3, emergency);
+  assert.deepEqual(readBody(fresh).revokedManifestDigests, [revoked]);
+  assertAppCatalogUpdate(emergency, fresh, publicKey);
 });

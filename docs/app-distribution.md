@@ -6,7 +6,7 @@
 
 ## 签名目录和包
 
-- 目录入口为 Core `main` 的 `registry/catalog.json`。目录正文包含 `type: app-catalog`、`schemaVersion: 1`、递增的 `sequence`、`issuedAt`、`expiresAt`、`apps` 和 `revokedManifestDigests`。目录条目包含应用 ID、版本、展示名称、描述、包清单 SHA-256。目录最长有效 30 天。
+- 目录入口为 Core `main` 的 `registry/catalog.json`。目录正文包含 `type: app-catalog`、`schemaVersion: 1`、递增的 `sequence`、`issuedAt`、`expiresAt`、`apps` 和 `revokedManifestDigests`。新签发的目录还包含 `previousCatalogSha256`，记录上一版目录文件原始字节的 SHA-256，首次发布时为 `null`。目录条目包含应用 ID、版本、展示名称、描述、包清单 SHA-256。目录最长有效 30 天。
 - 应用发布坐标为 `app-<id>-v<version>`。每个包包含 `app-manifest.json` 和一个入口文件。包清单正文绑定 `type: app-package`、应用 ID、版本、`runtime`、宿主 API 和最低版本、所需宿主能力，以及入口文件名、字节数和 SHA-256。
 - 两种正文都放进包含 `keyId`、`body`、`signature` 的 JSON 外层。`body` 是原始正文的 Base64，`signature` 是对原始正文做 RSA-SHA256 后的 Base64。包清单 SHA-256 覆盖整个清单文件。MV3 先核对签名和摘要，再读取字段或运行脚本。`core-app-v1` 标识应用签名协议，按正文类型区分目录和包清单。
 - MV3 记住本机已接受的最大目录序号和正文摘要，拒绝回放或同序号不同正文。已安装版本启动前重新获取签名目录，并复核本地入口文件和清单。撤销的版本可以停用或卸载。同一版本的文件发布后保持固定。
@@ -30,10 +30,10 @@
 
 ## 正式发布
 
-1. 生成应用专用 RSA 密钥对，使用 Core 的 `app-release` Environment 保存 PEM 私钥的 Base64，Secret 名为 `CORE_APP_SIGNING_PRIVATE_KEY_B64`。把 SPKI DER 公钥的 Base64 配置为 MV3 Actions Variable `CORE_APP_PUBLIC_KEY_B64`，并构建支持应用目录的工作台。现有 Wasm 和扩展凭证使用各自的签名密钥。
+1. 生成应用专用 RSA 密钥对，使用 Core 的 `app-release` Environment 保存 PEM 私钥的 Base64，Secret 名为 `CORE_APP_SIGNING_PRIVATE_KEY_B64`。把 SPKI DER 公钥的 Base64 配置为 Core 和 MV3 的仓库级 Actions Variable `CORE_APP_PUBLIC_KEY_B64`，分别用于合并检查和扩展验签。构建支持应用目录的工作台。现有 Wasm 和扩展凭证使用各自的签名密钥。
 2. 更新对应 `apps/<id>/` 下的入口文件和版本。在 Core `main` 运行 **Sign app distribution** 工作流，填写比已发布目录大的序号。工作流读取并验签当前目录，保留其撤销列表。需要紧急撤销时，在 `revoked_digests` 追加对应的包清单摘要。
 3. 下载 `signed-app-distribution`。将新增 `app-<id>-v<version>/` 中的两个文件上传到同名 GitHub prerelease。上传后重新下载，确认 SHA-256 与 Actions 产物逐个一致。重签目录时可复用资产字节一致的旧发布。应用包使用独立的发布标签，现有稳定版 Wasm 仍按原流程发布。
-4. 将产物 `catalog.json` 提交到 `registry/catalog.json`。在目录到期前增加 `sequence` 并重新签发。新目录会省略已撤销的当前版本，并保留撤销摘要供宿主检查。应用中心读取失败时，用户仍可停用或卸载本机应用。
+4. 通过 PR 将产物 `catalog.json` 提交到 `registry/catalog.json`。必需 CI 对照 PR 测试合并所用的 `main` 版本，验证签名、递增序号、已有撤销记录和前序目录摘要。如果签发后 `main` 上的目录有更新，从当前 `main` 重新签发后替换 PR 产物。在目录到期前增加 `sequence` 并重新签发。应用中心读取失败时，用户仍可停用或卸载本机应用。
 
 应用部署只涉及 GitHub Release 资产和目录文件。样例在不具备工作台权限的 Sandbox 页面中启动独立 Worker，应用界面由工作台渲染。宿主通过独立消息通道绑定应用 ID 和包摘要，校验每次测试数据请求及输出，停用、超时或关闭工作台时终止 Worker。
 
@@ -42,6 +42,6 @@
 ## 计划轮换应用签名密钥
 
 1. 在 MV3 保留原 `CORE_APP_PUBLIC_KEY_B64`，将新公钥配置为 `CORE_APP_ROTATION_PUBLIC_KEY_B64`，先发布并部署可验证两把公钥的过渡扩展。仍只信任旧公钥的扩展需要更新才能读取切换后的目录。
-2. 在 Core 的 `app-release` Environment 把旧 SPKI DER 公钥的 Base64 配置为 Variable `CORE_APP_PREVIOUS_PUBLIC_KEY_B64`，将 `CORE_APP_SIGNING_PRIVATE_KEY_B64` 更新为新私钥。为将要签发的应用使用新的发布版本。工作流使用旧公钥验证当前目录，继承其撤销记录，以更大的序号用新私钥签发目录及包。签名改变会改变清单字节和摘要，旧发布资产须保留原字节。
+2. 在 Core 仓库将旧 SPKI DER 公钥的 Base64 配置为仓库级 Variable `CORE_APP_PREVIOUS_PUBLIC_KEY_B64`，并将仓库级 `CORE_APP_PUBLIC_KEY_B64` 更新为新公钥。在 Core 的 `app-release` Environment 将 `CORE_APP_SIGNING_PRIVATE_KEY_B64` 更新为新私钥。为将要签发的应用使用新的发布版本。工作流使用旧公钥验证当前目录，继承其撤销记录，以更大的序号用新私钥签发目录及包。合并检查允许旧公钥验证当前目录，要求待发布目录通过新公钥验证。签名改变会改变清单字节和摘要，旧发布资产须保留原字节。
 3. 按正式发布步骤先上传并复核新包，再提交新目录。过渡扩展可以读取新目录并继续验签已安装的旧包与恢复任务固定的旧包。原有摘要、撤销和授权检查继续生效。
 4. 新目录发布后可移除 Core 的旧公钥变量。已安装的旧包升级、依赖旧包的恢复任务结束后，将新公钥设为 MV3 的 `CORE_APP_PUBLIC_KEY_B64`，移除 `CORE_APP_ROTATION_PUBLIC_KEY_B64` 并发布新扩展。

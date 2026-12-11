@@ -30,14 +30,17 @@ jobs:
           node-version: "22.24.0"
           package-manager-cache: false
       - run: node --test tests/*.test.mjs
-      - name: Validate driver catalog against main
+      - name: Validate signed catalogs against main
         if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref != 'refs/heads/main')
         env:
           CORE_DRIVER_PUBLIC_KEY_B64: ${{ vars.CORE_DRIVER_PUBLIC_KEY_B64 }}
+          CORE_APP_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PUBLIC_KEY_B64 }}
+          CORE_APP_PREVIOUS_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PREVIOUS_PUBLIC_KEY_B64 }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            node scripts/check-driver-catalog.mjs
-          else
+          base=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
             git fetch --no-tags --depth=1 origin refs/heads/main
-            node scripts/check-driver-catalog.mjs FETCH_HEAD
+            base=FETCH_HEAD
           fi
+          node scripts/check-driver-catalog.mjs "$base"
+          node scripts/check-app-catalog.mjs "$base"
