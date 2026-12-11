@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "title": "浏览器能力",
+  "description": "查看宿主支持的浏览器接口，并通过本次运行的资源句柄读取合成记录。",
+  "minimumHostVersion": "0.1.0",
+  "runtime": "javascript",
+  "hostApiVersion": 3,
+  "capabilities": ["host.capabilities", "sample.records"]
+}

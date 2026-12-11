@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "title": "地点核验",
+  "description": "使用小红书封面和豆包回复核验地点，结果保存在本机。",
+  "minimumHostVersion": "0.1.0",
+  "runtime": "workflow"
+}

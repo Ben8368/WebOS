@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -28,4 +29,18 @@ jobs:
         with:
           node-version: "22.24.0"
           package-manager-cache: false
-      - run: node --test tests/publish-runtime.test.mjs
+      - run: node --test tests/*.test.mjs
+      - name: Validate signed catalogs against main
+        if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref != 'refs/heads/main')
+        env:
+          CORE_DRIVER_PUBLIC_KEY_B64: ${{ vars.CORE_DRIVER_PUBLIC_KEY_B64 }}
+          CORE_APP_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PUBLIC_KEY_B64 }}
+          CORE_APP_PREVIOUS_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PREVIOUS_PUBLIC_KEY_B64 }}
+        run: |
+          base=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            git fetch --no-tags --depth=1 origin refs/heads/main
+            base=FETCH_HEAD
+          fi
+          node scripts/check-driver-catalog.mjs "$base"
+          node scripts/check-app-catalog.mjs "$base"

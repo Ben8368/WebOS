@@ -1,0 +1,55 @@
+name: Sign app distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      sequence:
+        description: 'Catalog sequence, greater than the last published value'
+        type: string
+        required: true
+      revoked_digests:
+        description: 'JSON list of revoked manifest SHA-256 digests'
+        type: string
+        default: '[]'
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    environment: app-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - run: node scripts/build-app-distribution.mjs
+        env:
+          CORE_APP_SIGNING_PRIVATE_KEY_B64: ${{ secrets.CORE_APP_SIGNING_PRIVATE_KEY_B64 }}
+          CORE_APP_PREVIOUS_PUBLIC_KEY_B64: ${{ vars.CORE_APP_PREVIOUS_PUBLIC_KEY_B64 }}
+          APP_CATALOG_SEQUENCE: ${{ inputs.sequence }}
+          APP_CATALOG_REVOKED_DIGESTS: ${{ inputs.revoked_digests }}
+      - name: Verify existing release assets stay immutable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          previous="$(mktemp -d)"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > "$previous/tags"
+          for bundle in dist/apps/app-*/; do
+            tag="$(basename "$bundle")"
+            if grep -Fxq -- "$tag" "$previous/tags"; then
+              gh release download "$tag" --pattern 'app-manifest.json' --pattern 'app.js' --pattern 'location-check.json' --dir "$previous/$tag"
+              diff -qr "$bundle" "$previous/$tag"
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-app-distribution
+          path: dist/apps/
+          if-no-files-found: error

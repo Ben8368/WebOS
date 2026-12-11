@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "view": {
+    "title": "地点核验任务",
+    "placesLabel": "地点（每行一个）",
+    "consent": "我确认有权使用封面并提交给豆包核验。",
+    "startLabel": "开始核验",
+    "resultsLabel": "核验结果"
+  },
+  "workflow": {
+    "start": ["find-covers", "read-images", "open-chat", "build-prompt", "prepare-chat", "submit", "collect-reply"],
+    "recover": "collect-reply",
+    "stableReplyReads": 3
+  }
+}
